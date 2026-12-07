@@ -1,0 +1,25 @@
+COMO GENERAR Y DESCARGAR TU ARCHIVO .APK DE ANDROID EN 2 MINUTOS
+===================================================================
+
+1. SUBE ESTA CARPETA COMPLETA A TU REPOSITORIO DE GITHUB (Plataforma_notas):
+   - Asegurate de subir todo lo que esta dentro de "paquete_github_Plataforma_notas":
+     * index.html, manifest.webmanifest, sw.js, icon.svg, icon-192.png, icon-512.png
+     * la carpeta android-app
+     * la carpeta .github (con workflows/build-android-apk.yml)
+
+2. EN GITHUB ABRE LA PESTAÑA "Actions" (ARRIBA EN TU REPOSITORIO):
+   - Veras ejecutandose automaticamente "Compilar App Android (.apk) ENSDP".
+   - (Si no arranco solo, haz clic en ese nombre y pulsa el boton "Run workflow").
+   - Espera ~3 a 4 minutos a que aparezca el chulo verde (✅).
+
+3. DESCARGA EL .APK Y COMPARTELO POR WHATSAPP O DRIVE:
+   - Entra a la ejecucion en verde y baja hasta la seccion "Artifacts".
+   - Descarga "ENSDP-Aula-Android-APK" (es un .zip con "ENSDP-Aula-Android.apk" adentro).
+   - Pasalo al celular Android, abrelo y toca "Instalar" (si Android pide permiso de
+     "Fuentes desconocidas / Chrome o Archivos", activalo una sola vez).
+
+4. ACTUALIZACIONES FUTURAS:
+   - Cada vez que actualices Code/Mundos/MapasAventura/OfflineEngine y recompiles
+     con "node build_pwa.js", actualiza ambos:
+     * GitHub Pages (sigue funcionando como app web instalable)
+     * Y GitHub Actions te genera de una vez un nuevo ENSDP-Aula-Android.apk listo!

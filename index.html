@@ -2532,6 +2532,7 @@
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+  <script defer src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" type="image/svg+xml" href="./icon.svg">
@@ -2544,7 +2545,7 @@
   <script>
     window.PWA_CONFIG = {
       apiUrl: "https://script.google.com/macros/s/AKfycbypgIxN-plxUo_HNq_qJte0r_CltAmP5bMI6kf8OiTotFE1on3JJhqZj1DHgpJ4-ZyjDw/exec",
-      version: "2026-pwa-2"
+      version: "2026-pwa-3"
     };
   </script>
 </head>
@@ -3848,7 +3849,7 @@
             return;
           }
           var blobUrl = base64ABlobUrl_(res.base64, res.mimeType);
-          var info = { blobUrl: blobUrl, nombre: res.nombre || (titulo + '.pdf'), mime: String(res.mimeType || 'application/pdf').toLowerCase() };
+          var info = { blobUrl: blobUrl, b64: res.base64, nombre: res.nombre || (titulo + '.pdf'), mime: String(res.mimeType || 'application/pdf').toLowerCase() };
           _CACHE_BLOBS_DRIVE[fid] = info;
           pintarBlobEnVisor_(box, boxId, titulo || info.nombre, info, url);
         }).catch(function() {
@@ -3903,9 +3904,16 @@
     } else if (info.mime.indexOf('audio/') === 0) {
       cuerpo = '<div style="padding:18px;background:#FFFFFF;"><audio controls src="' + info.blobUrl + '" style="width:100%;"></audio></div>';
     } else if (info.mime === 'application/pdf') {
-      cuerpo = '<object data="' + info.blobUrl + '" type="application/pdf" style="width:100%;height:450px;display:block;background:#FFFFFF;">' +
-        '<iframe src="' + info.blobUrl + '" style="width:100%;height:450px;border:0;display:block;"></iframe>' +
-      '</object>';
+      var pdfCanvasId = 'pdfCanvasHost_' + String(boxId || 'box').replace(/[^A-Za-z0-9_-]/g, '');
+      if (window.pdfjsLib && typeof window.pdfjsLib.getDocument === 'function') {
+        cuerpo = '<div id="' + pdfCanvasId + '" style="max-height:520px;overflow-y:auto;padding:12px;background:#F5F5F7;display:flex;flex-direction:column;align-items:center;gap:10px;">' +
+          '<div style="padding:18px;color:var(--muted);font-size:0.86rem;">⏳ Renderizando páginas del PDF para pantalla móvil...</div>' +
+        '</div>';
+      } else {
+        cuerpo = '<object data="' + info.blobUrl + '" type="application/pdf" style="width:100%;height:450px;display:block;background:#FFFFFF;">' +
+          '<iframe src="' + info.blobUrl + '" style="width:100%;height:450px;border:0;display:block;"></iframe>' +
+        '</object>';
+      }
     } else {
       cuerpo = '<div style="padding:24px;text-align:center;background:#FFFFFF;">' +
         '<div style="font-size:2rem;margin-bottom:6px;">📦</div>' +
@@ -3918,6 +3926,90 @@
       '</div>';
     }
     box.innerHTML = cabeceraVisor_(titulo, urlOriginal, boxId, info) + cuerpo;
+
+    if (info.mime === 'application/pdf' && window.pdfjsLib && typeof window.pdfjsLib.getDocument === 'function') {
+      var contPdf = document.getElementById(pdfCanvasId);
+      if (contPdf) {
+        renderizarPdfEnCanvas_(info, contPdf);
+      }
+    }
+  }
+
+  /**
+   * Renderiza cada página de un PDF en <canvas> usando pdf.js (esencial en
+   * WebView de Android APK y navegadores móviles donde <object> queda en blanco).
+   */
+  function renderizarPdfEnCanvas_(info, contEl) {
+    try {
+      if (window.pdfjsLib && window.pdfjsLib.GlobalWorkerOptions) {
+        window.pdfjsLib.GlobalWorkerOptions.workerSrc =
+          window.PDFJS_WORKER_SRC || 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+      }
+
+      var obtenerBytes = function() {
+        var b64Src = (info && (info.b64 || info.b64Fallback)) || '';
+        if (b64Src && typeof atob === 'function') {
+          var bin = atob(b64Src);
+          var arr = new Uint8Array(bin.length);
+          for (var i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+          return Promise.resolve(arr);
+        }
+        if (info && info.blob && typeof info.blob.arrayBuffer === 'function') {
+          return info.blob.arrayBuffer().then(function(ab) { return new Uint8Array(ab); });
+        }
+        if (info && info.blobUrl && typeof fetch === 'function') {
+          return fetch(info.blobUrl).then(function(r) { return r.arrayBuffer(); }).then(function(ab) { return new Uint8Array(ab); });
+        }
+        return Promise.reject(new Error('Sin bytes de PDF disponibles'));
+      };
+
+      return obtenerBytes().then(function(uint8) {
+        return window.pdfjsLib.getDocument({ data: uint8 }).promise;
+      }).then(function(pdf) {
+        contEl.innerHTML = '';
+        var total = Number(pdf.numPages) || 0;
+        var cadena = Promise.resolve();
+        for (var num = 1; num <= total; num++) {
+          (function(pNum) {
+            cadena = cadena.then(function() {
+              return pdf.getPage(pNum).then(function(page) {
+                var anchoBase = Math.max(280, Math.min(760, (contEl.clientWidth || 640) - 24));
+                var vp1 = page.getViewport({ scale: 1 });
+                var escala = (anchoBase / (vp1.width || 600)) * (window.devicePixelRatio > 1 ? 1.35 : 1);
+                var viewport = page.getViewport({ scale: escala });
+
+                var wrap = document.createElement('div');
+                wrap.style.cssText = 'width:100%;background:#FFFFFF;border-radius:12px;border:1px solid rgba(0,0,0,0.08);padding:8px;text-align:center;box-shadow:0 2px 8px rgba(0,0,0,0.04);';
+                var tag = document.createElement('div');
+                tag.style.cssText = 'font-size:0.72rem;color:#6E6E73;font-weight:600;margin-bottom:6px;';
+                tag.textContent = 'Página ' + pNum + ' de ' + total;
+                var canvas = document.createElement('canvas');
+                canvas.width = Math.round(viewport.width);
+                canvas.height = Math.round(viewport.height);
+                canvas.style.cssText = 'width:100%;height:auto;display:block;border-radius:8px;';
+
+                wrap.appendChild(tag);
+                wrap.appendChild(canvas);
+                contEl.appendChild(wrap);
+
+                var ctx = canvas.getContext('2d');
+                return page.render({ canvasContext: ctx, viewport: viewport }).promise;
+              });
+            });
+          })(num);
+        }
+        return cadena;
+      }).catch(function() {
+        contEl.innerHTML = '<object data="' + escHtml(info.blobUrl) + '" type="application/pdf" style="width:100%;height:450px;display:block;background:#FFFFFF;">' +
+          '<div style="padding:20px;text-align:center;background:#FFFFFF;">' +
+            '<p style="color:var(--muted);font-size:0.86rem;">No se pudo previsualizar en pantalla. Usa el botón de descarga para abrir el PDF con tu lector del dispositivo.</p>' +
+            '<a class="btn btn-teal btn-sm" href="' + escHtml(info.blobUrl) + '" download="' + escHtml(info.nombre || 'documento.pdf') + '">⬇️ Descargar PDF</a>' +
+          '</div>' +
+        '</object>';
+      });
+    } catch (e) {
+      return Promise.resolve();
+    }
   }
 
   /* ==========================================================================
@@ -12560,6 +12652,12 @@
     apiGuardarAvatarEstudiante: true
   };
 
+  function esAppNativaCapacitor_() {
+    return !!(global.Capacitor &&
+      typeof global.Capacitor.isNativePlatform === 'function' &&
+      global.Capacitor.isNativePlatform());
+  }
+
   function estaEnLinea_() {
     if (typeof navigator === 'undefined') return true;
     return navigator.onLine !== false;
@@ -13393,6 +13491,7 @@
     var cls = 'pwa-sync-pill';
     var texto = '';
 
+    var esNativa = esAppNativaCapacitor_();
     if (_sincronizando) {
       cls += ' syncing';
       texto = '<span class="pwa-dot"></span> 🔄 Sincronizando cambios con Google Sheets...';
@@ -13407,19 +13506,19 @@
       texto = '<span class="pwa-dot"></span> ⏳ ' + _queueCount + ' cambio(s) por sincronizar (toca aquí)';
     } else {
       cls += ' online';
-      texto = '<span class="pwa-dot"></span> App Android lista offline' + (_mediaCount > 0 ? (' · ' + _mediaCount + ' archivo(s) descargados') : '');
+      texto = '<span class="pwa-dot"></span> ' + (esNativa ? '📱 App Android instalada · Lista offline' : 'App Android lista offline') + (_mediaCount > 0 ? (' · ' + _mediaCount + ' archivo(s) descargados') : '');
     }
 
     host.innerHTML = '<div class="pwa-sync-bar"><button type="button" class="' + cls + '" onclick="window.PWA_OFFLINE.abrirCentroOffline()">' +
-      texto + (_deferredInstallPrompt ? ' <span class="badge badge-teal" style="font-size:0.7rem;">📲 Instalar</span>' : '') +
+      texto + (!esNativa && _deferredInstallPrompt ? ' <span class="badge badge-teal" style="font-size:0.7rem;">📲 Instalar</span>' : '') +
     '</button></div>';
 
-    // Si estamos en login y hay prompt de instalación, mostrar acceso rápido
+    // Si estamos en login y hay prompt de instalación (solo navegador/PWA, no dentro de APK), mostrar acceso rápido
     var loginExtra = typeof document !== 'undefined' ? document.getElementById('pwaLoginExtra') : null;
     if (loginExtra) {
-      loginExtra.innerHTML = (_deferredInstallPrompt
+      loginExtra.innerHTML = (!esNativa && _deferredInstallPrompt
         ? '<button type="button" class="btn btn-teal btn-sm btn-block" onclick="window.PWA_OFFLINE.instalarAppAndroid()">📲 Instalar esta App en mi Android</button>'
-        : '') +
+        : (esNativa ? '<div style="text-align:center;margin-bottom:6px;"><span class="badge badge-green">📱 App Android instalada · Lista offline</span></div>' : '')) +
         '<div style="text-align:center;margin-top:8px;"><button type="button" class="btn btn-link" style="font-size:0.78rem;" onclick="window.PWA_OFFLINE.abrirCentroOffline()">⚙️ Centro Offline y Archivos Descargados (' + _mediaCount + ')</button></div>';
     }
   }
@@ -13465,9 +13564,11 @@
         '</div>' +
 
         '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px;">' +
-          (_deferredInstallPrompt
-            ? '<button type="button" class="btn btn-teal btn-sm" onclick="window.PWA_OFFLINE.instalarAppAndroid()">📲 Instalar app en pantalla inicio</button>'
-            : '') +
+          (esAppNativaCapacitor_()
+            ? '<span class="badge badge-green" style="align-self:center;">📱 App Android instalada · Lista offline</span>'
+            : (_deferredInstallPrompt
+                ? '<button type="button" class="btn btn-teal btn-sm" onclick="window.PWA_OFFLINE.instalarAppAndroid()">📲 Instalar app en pantalla inicio</button>'
+                : '')) +
           '<button type="button" class="btn btn-green btn-sm" onclick="window.PWA_OFFLINE.sincronizarColaOffline(false)">🔄 Sincronizar ahora</button>' +
           (_necesitaReingreso ? '<button type="button" class="btn btn-gold btn-sm" onclick="window.PWA_OFFLINE.abrirModalReautenticarSyncPWA()">🔐 Revalidar sesión</button>' : '') +
         '</div>' +
@@ -13625,7 +13726,8 @@
 
   </script>
   <script>
-    if ('serviceWorker' in navigator) {
+    var _esCapNativo = !!(window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform());
+    if (!_esCapNativo && 'serviceWorker' in navigator) {
       window.addEventListener('load', function() {
         navigator.serviceWorker.register('./sw.js').catch(function() {});
       });
