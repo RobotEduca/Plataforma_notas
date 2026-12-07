@@ -2465,8 +2465,12 @@
    * BARRA DE ESTADO OFFLINE, COLA DE SINCRONIZACIÓN Y BÓVEDA PWA (APPLE HIG)
    * ========================================================================== */
   .pwa-sync-bar {
-    position: sticky;
-    top: 8px;
+    position: fixed;
+    bottom: 14px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: max-content;
+    max-width: calc(100vw - 24px);
     z-index: 940;
     display: flex;
     justify-content: center;
@@ -2539,8 +2543,8 @@
   <meta name="apple-mobile-web-app-title" content="ENSDP Aula">
   <script>
     window.PWA_CONFIG = {
-      apiUrl: "https://script.google.com/macros/s/AKfycbySTPJ3Y-9FaN2eoUvSABYHQcVAzG8hUvjmUI4c-sqiB5NqhsbQ1Cq1JkrZBCKoiK0hHg/exec",
-      version: "2026-pwa-1"
+      apiUrl: "https://script.google.com/macros/s/AKfycbypgIxN-plxUo_HNq_qJte0r_CltAmP5bMI6kf8OiTotFE1on3JJhqZj1DHgpJ4-ZyjDw/exec",
+      version: "2026-pwa-2"
     };
   </script>
 </head>
@@ -2684,7 +2688,7 @@
       cursoInicial: "",
       estInicial: "",
       institucion: "Escuela Normal Superior Divina Providencia",
-      webAppUrl: "https://script.google.com/macros/s/AKfycbySTPJ3Y-9FaN2eoUvSABYHQcVAzG8hUvjmUI4c-sqiB5NqhsbQ1Cq1JkrZBCKoiK0hHg/exec",
+      webAppUrl: "https://script.google.com/macros/s/AKfycbypgIxN-plxUo_HNq_qJte0r_CltAmP5bMI6kf8OiTotFE1on3JJhqZj1DHgpJ4-ZyjDw/exec",
       token: leerStorageSeguro_('ENSDP_TOKEN'),
       rol: leerStorageSeguro_('ENSDP_ROL'),
       usuario: null,
@@ -12563,15 +12567,18 @@
 
   function obtenerApiUrl_() {
     var guardada = '';
+    var esCustom = false;
     try {
       if (typeof localStorage !== 'undefined') {
+        esCustom = localStorage.getItem('ENSDP_PWA_API_CUSTOM') === '1';
         guardada = localStorage.getItem('ENSDP_PWA_API_URL') || '';
       }
     } catch (e) {}
-    if (guardada) return guardada.trim();
+    if (esCustom && guardada) return guardada.trim();
     if (global.PWA_CONFIG && global.PWA_CONFIG.apiUrl) {
       return String(global.PWA_CONFIG.apiUrl).trim();
     }
+    if (guardada) return guardada.trim();
     if (global.APP && global.APP.webAppUrl) {
       return String(global.APP.webAppUrl).trim();
     }
@@ -12774,6 +12781,8 @@
     }
     return fetch(url, {
       method: 'POST',
+      mode: 'cors',
+      credentials: 'omit',
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
       redirect: 'follow',
       body: JSON.stringify({
@@ -12783,27 +12792,37 @@
       })
     }).then(function(resp) {
       if (!resp.ok) {
-        throw new Error('Error de red HTTP ' + resp.status);
+        throw new Error('Error de conexión HTTP ' + resp.status + ' con Apps Script.');
       }
       return resp.text();
     }).then(function(txt) {
       try {
         return JSON.parse(txt);
       } catch (e) {
-        throw new Error('El servidor no devolvió JSON válido. Revisa la implementación en Apps Script.');
+        throw new Error('El servidor no devolvió JSON válido. Verifica que ApiPwa.gs esté guardado y publicado en Nueva versión con acceso "Cualquier usuario".');
       }
+    }).catch(function(err) {
+      var m = String((err && err.message) || err || '').toLowerCase();
+      if (err instanceof TypeError || m.indexOf('failed to fetch') !== -1 || m.indexOf('load failed') !== -1 || m.indexOf('network') !== -1) {
+        var netErr = new Error('No se pudo conectar con Google Apps Script. Verifica tu internet y que en Apps Script hayas publicado ApiPwa.gs en "Nueva versión" con acceso "Cualquier usuario".');
+        netErr._isNetworkError = true;
+        throw netErr;
+      }
+      throw err;
     });
   }
 
   function esErrorDeRed_(err) {
     if (!estaEnLinea_()) return true;
+    if (err && err._isNetworkError) return true;
     var msg = String((err && err.message) || err || '').toLowerCase();
     return err instanceof TypeError ||
       msg.indexOf('failed to fetch') !== -1 ||
       msg.indexOf('network') !== -1 ||
       msg.indexOf('load failed') !== -1 ||
       msg.indexOf('offline') !== -1 ||
-      msg.indexOf('timeout') !== -1;
+      msg.indexOf('timeout') !== -1 ||
+      msg.indexOf('no se pudo conectar') !== -1;
   }
 
   function resumirOperacion_(metodo, args) {
@@ -13495,7 +13514,10 @@
       if (global.mostrarToast) global.mostrarToast('La URL debe empezar por https://script.google.com/macros/s/... y terminar en /exec.', 'err');
       return;
     }
-    try { localStorage.setItem('ENSDP_PWA_API_URL', url); } catch (e) {}
+    try {
+      localStorage.setItem('ENSDP_PWA_API_URL', url);
+      localStorage.setItem('ENSDP_PWA_API_CUSTOM', '1');
+    } catch (e) {}
     if (global.PWA_CONFIG) global.PWA_CONFIG.apiUrl = url;
     if (global.mostrarToast) global.mostrarToast('✅ URL del servidor guardada.', 'ok');
   }
@@ -13507,7 +13529,7 @@
       return Promise.resolve(false);
     }
     var sep = url.indexOf('?') !== -1 ? '&' : '?';
-    return fetch(url + sep + 'ping=1', { redirect: 'follow' })
+    return fetch(url + sep + 'ping=1', { mode: 'cors', credentials: 'omit', redirect: 'follow' })
       .then(function(r) { return r.json(); })
       .then(function(j) {
         if (j && j.ok && j.pwaApi) {
