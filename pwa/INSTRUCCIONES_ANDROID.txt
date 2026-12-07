@@ -1,0 +1,22 @@
+GUIA RAPIDA PARA INSTALAR LA APP EN ANDROID (OPCION 1 - PWA OFFLINE)
+=======================================================================
+
+PASO A — ACTUALIZAR GOOGLE APPS SCRIPT (UNA SOLA VEZ):
+1. En tu proyecto de Google Apps Script, crea un archivo nuevo de secuencias de comandos llamado exactamente: ApiPwa
+   y pega ahi el contenido de ApiPwa.gs.
+2. Reemplaza el contenido de Code.gs, Mundos.gs, Styles.html, Index.html y MapasAventura.html.
+3. Pulsa: Implementar -> Gestionar implementaciones -> Editar (lapiz) -> Version: Nueva version -> Implementar.
+   (La configuracion de acceso debe seguir en: "Cualquier usuario").
+
+PASO B — PUBLICAR LA CARPETA /pwa GRATIS EN INTERNET (HTTPS):
+La forma mas facil (tarda 30 segundos y no necesitas instalar nada):
+  Opc 1 (Netlify Drop): Entra a https://app.netlify.com/drop y arrastra esta carpeta "pwa" completa.
+  Opc 2 (GitHub Pages): Sube este repositorio a tu cuenta de GitHub y activa Settings -> Pages apuntando a /pwa.
+
+PASO C — INSTALAR EN TU CELULAR ANDROID Y EL DE TUS ESTUDIANTES:
+1. Abre en Google Chrome del celular el enlace HTTPS que te dio GitHub Pages o Netlify.
+2. Chrome mostrara abajo "Anadir ENSDP Aula a pantalla de inicio" (o abre el menu ⋮ -> "Instalar aplicacion").
+3. ¡Listo! Queda instalada con icono propio en el celular.
+4. Cuando entres con internet una primera vez, descarga tus cursos/materiales ("Descargar este Tema offline")
+   y podras abrir PDFs, imagenes, audios, poner notas, asistencia, puntos y entregar tareas SIN INTERNET.
+   Al recuperar Wi-Fi o datos, la app sube todo automaticamente a tu Google Sheets y Drive.
