@@ -2545,7 +2545,7 @@
   <script>
     window.PWA_CONFIG = {
       apiUrl: "https://script.google.com/macros/s/AKfycbypgIxN-plxUo_HNq_qJte0r_CltAmP5bMI6kf8OiTotFE1on3JJhqZj1DHgpJ4-ZyjDw/exec",
-      version: "2026-pwa-3"
+      version: "2026-pwa-4"
     };
   </script>
 </head>
@@ -6696,7 +6696,10 @@
     timerRestanteSeg: 300,
     timerCorriendo: false,
     timerTerminado: false,
-    timerIntervalId: null
+    timerIntervalId: null,
+    filtroRefTipo: 'TODOS',
+    filtroRefTema: 'TODOS',
+    busquedaRef: ''
   };
 
   function toggleSidebarDoc(forzar) {
@@ -6796,7 +6799,9 @@
       { id: 'ASISTENCIA', ic: '📅', label: 'Asistencia', badge: pendientesExcusas }
     ];
     if (!esTutor) {
+      var totalRefsDoc = (d.referenciasMaterial && Array.isArray(d.referenciasMaterial.items)) ? d.referenciasMaterial.items.length : 0;
       navItems.push({ id: 'MUNDOS', ic: '🗺️', label: 'Actividades', badge: 0 });
+      navItems.push({ id: 'MATERIALES', ic: '📚', label: 'Material y Referencias', badge: 0, title: totalRefsDoc + ' recursos' });
       navItems.push({ id: 'REVISAR', ic: '📋', label: 'Para revisar', badge: pendientesMundos });
       navItems.push({ id: 'MENSAJES', ic: '✉️', label: 'Mensajes', badge: noLeidosMsg });
       navItems.push({ id: 'NOTICIAS', ic: '📢', label: 'Noticias', badge: 0 });
@@ -6913,6 +6918,8 @@
       bodyHtml += renderTabAsistente_(d, cursoObj, esAdmin);
     } else if (DOC_STATE.tab === 'MUNDOS') {
       bodyHtml += renderTabMundosDoc_(d, cursoObj);
+    } else if (DOC_STATE.tab === 'MATERIALES') {
+      bodyHtml += renderTabMaterialesDoc_(d, cursoObj);
     } else if (DOC_STATE.tab === 'REVISAR') {
       bodyHtml += typeof window.renderTrabajoAlumnosClassroom === 'function'
         ? window.renderTrabajoAlumnosClassroom(d, cursoObj)
@@ -10638,6 +10645,139 @@
       });
     } catch (e) {}
   }
+
+  /* ==========================================================================
+   * 6. MATERIAL Y REFERENCIAS CONSOLIDADAS DE TODOS LOS TEMAS (DOCENTE)
+   * ========================================================================== */
+  function renderTabMaterialesDoc_(d, cursoObj) {
+    var refObj = d.referenciasMaterial || { items: [], temas: [] };
+    var items = refObj.items || [];
+    var temas = refObj.temas || [];
+
+    var optsTema = '<option value="TODOS">Todos los Temas (' + temas.length + ')</option>' +
+      temas.map(function(t) {
+        return '<option value="' + escHtml(t.clave) + '"' + (DOC_STATE.filtroRefTema === t.clave ? ' selected' : '') + '>' +
+          escHtml(t.etiqueta) + ' (' + t.cantidad + ')' +
+        '</option>';
+      }).join('');
+
+    var botonesTipo = [
+      { id: 'TODOS', label: '📚 Todos (' + items.length + ')' },
+      { id: 'GUIAS', label: '📄 Guías / PDF' },
+      { id: 'VIDEO', label: '🎬 Videos' },
+      { id: 'AUDIO', label: '🎧 Audios' },
+      { id: 'IMAGEN', label: '🖼️ Imágenes' },
+      { id: 'ENLACE', label: '🔗 Enlaces' }
+    ].map(function(tp) {
+      var cls = DOC_STATE.filtroRefTipo === tp.id ? 'btn-teal' : 'btn-light';
+      return '<button type="button" class="btn ' + cls + ' btn-xs" onclick="DOC_STATE.filtroRefTipo=\'' + tp.id + '\'; renderPanelDocente();">' + tp.label + '</button>';
+    }).join('');
+
+    return '<div class="card">' +
+      '<div class="card-header">' +
+        '<div>' +
+          '<h3 class="card-title">📚 Material y Referencias · ' + escHtml(cursoObj.nombre + ' · ' + cursoObj.asignatura) + '</h3>' +
+          '<div style="font-size:0.83rem;color:var(--muted);margin-top:3px;">Recopila automáticamente todas las guías, PDFs, imágenes, audios y videos que subiste en cada Tema y en la biblioteca general. Tus estudiantes lo ven en su pestaña <strong>«📚 Material y Referencias»</strong>.</div>' +
+        '</div>' +
+        '<button type="button" class="btn btn-teal btn-sm" onclick="abrirModalMaterial()">+ Subir guía, video o enlace de referencia</button>' +
+      '</div>' +
+
+      '<div class="form-row" style="margin-bottom:10px;">' +
+        '<div><input type="search" placeholder="🔎 Buscar guía, video, tema o misión..." value="' + escHtml(DOC_STATE.busquedaRef) + '" ' +
+          'oninput="DOC_STATE.busquedaRef=this.value; actualizarListaReferenciasDoc_();" style="min-height:40px;font-size:0.86rem;"></div>' +
+        '<div><select aria-label="Filtrar por tema" style="min-height:40px;font-size:0.84rem;" ' +
+          'onchange="DOC_STATE.filtroRefTema=this.value; renderPanelDocente();">' + optsTema + '</select></div>' +
+      '</div>' +
+
+      '<div style="display:flex;flex-wrap:wrap;gap:6px;">' + botonesTipo + '</div>' +
+      '<div id="visorReferenciasDoc" class="media-embed-box hidden" style="margin-top:14px;"></div>' +
+    '</div>' +
+
+    '<div id="listaReferenciasDocHost">' + generarHtmlReferenciasDoc_(d) + '</div>';
+  }
+
+  function generarHtmlReferenciasDoc_(d) {
+    var refObj = d.referenciasMaterial || { items: [] };
+    var filtrados = typeof filtrarItemsReferencias_ === 'function'
+      ? filtrarItemsReferencias_(refObj.items || [], DOC_STATE.filtroRefTipo, DOC_STATE.filtroRefTema, 'TODOS', DOC_STATE.busquedaRef)
+      : (refObj.items || []);
+
+    if (filtrados.length === 0) {
+      return '<div class="card" style="text-align:center;padding:28px 16px;">' +
+        '<div style="font-size:2.1rem;margin-bottom:6px;">📚</div>' +
+        '<h3 style="margin:0 0 6px;">Sin referencias con ese filtro</h3>' +
+        '<p style="color:var(--muted);margin:0 0 12px;">Sube material desde un Tema/Misión o agrega una referencia general aquí arriba.</p>' +
+        '<button type="button" class="btn btn-teal btn-sm" onclick="abrirModalMaterial()">+ Subir primer material general</button>' +
+      '</div>';
+    }
+
+    var extraerId = typeof window.extraerIdDriveCliente_ === 'function'
+      ? window.extraerIdDriveCliente_
+      : function(u, ex) { return String(ex || '').trim(); };
+    var iconos = { PDF: '📄', TALLER: '📝', LECTURA: '📖', EXAMEN: '📋', VIDEO: '🎬', PODCAST: '🎧', IMAGEN: '🖼️', ENLACE: '🔗' };
+
+    var grupos = [];
+    var mapaG = {};
+    filtrados.forEach(function(it) {
+      var key = it.idMundo || 'BIBLIOTECA';
+      if (!mapaG[key]) {
+        mapaG[key] = {
+          clave: key,
+          etiqueta: it.codigoTema && it.codigoTema !== 'General' ? (it.codigoTema + ' · ' + it.tituloTema) : it.tituloTema,
+          origen: it.origen,
+          items: []
+        };
+        grupos.push(mapaG[key]);
+      }
+      mapaG[key].items.push(it);
+    });
+
+    return grupos.map(function(g) {
+      var filas = g.items.map(function(it) {
+        var fid = extraerId(it.url, it.driveFileId);
+        var btnVis = it.origen === 'BIBLIOTECA'
+          ? '<button type="button" class="btn btn-light btn-xs" onclick="alternarVisMaterial(\'' + escHtml(it.id) + '\',' + (!it.visible) + ')">' + (it.visible ? '🙈 Ocultar' : '👁️ Mostrar') + '</button>'
+          : '';
+        return '<div class="item-row">' +
+          '<div style="flex:1;min-width:210px;">' +
+            '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:2px;">' +
+              '<span class="badge badge-teal">' + (iconos[it.tipo] || '📎') + ' ' + escHtml(it.tipo) + '</span>' +
+              '<span class="badge badge-navy">P' + it.periodo + '</span>' +
+              (!it.visible ? '<span class="badge badge-red">Oculto</span>' : '') +
+              '<strong>' + escHtml(it.titulo) + '</strong>' +
+            '</div>' +
+            (it.nombreNodo || it.descripcion
+              ? '<div style="font-size:0.79rem;color:var(--muted);">' +
+                  (it.nombreNodo ? '📍 Misión: ' + escHtml(it.nombreNodo) : '') +
+                  (it.nombreNodo && it.descripcion && it.descripcion !== it.nombreNodo ? ' · ' : '') +
+                  (it.descripcion && it.descripcion !== it.nombreNodo ? escHtml(it.descripcion) : '') +
+                '</div>'
+              : '') +
+          '</div>' +
+          '<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">' +
+            '<button type="button" class="btn btn-teal btn-xs" onclick="abrirVisorRecursoMision(\'' + escHtml(it.url) + '\',\'' + escHtml(fid) + '\',\'' + escHtml(it.titulo) + '\',\'visorReferenciasDoc\')">👁️ Ver aquí</button>' +
+            btnVis +
+            (it.url ? '<a class="btn btn-light btn-xs" href="' + escHtml(it.url) + '" target="_blank" rel="noopener">↗️ Abrir</a>' : '') +
+          '</div>' +
+        '</div>';
+      }).join('');
+
+      return '<div class="card">' +
+        '<div class="card-header">' +
+          '<h3 class="card-title">🗂️ ' + escHtml(g.etiqueta) + '</h3>' +
+          '<span class="badge badge-navy">' + g.items.length + ' recurso(s)</span>' +
+        '</div>' +
+        filas +
+      '</div>';
+    }).join('');
+  }
+
+  function actualizarListaReferenciasDoc_() {
+    var box = document.getElementById('listaReferenciasDocHost');
+    if (box && APP.panelDocente) {
+      box.innerHTML = generarHtmlReferenciasDoc_(APP.panelDocente);
+    }
+  }
 </script>
 
   <script>
@@ -10660,6 +10800,10 @@
     periodo: 0,
     cursoId: '',
     filtroMat: 'TODOS',
+    filtroRefTipo: 'TODOS',
+    filtroRefTema: 'TODOS',
+    filtroRefPeriodo: 'TODOS',
+    busquedaRef: '',
     mesAsis: 0,
     alcanceMov: 'PERIODO',
     filtroTipoMov: 'TODOS',
@@ -10774,10 +10918,12 @@
       '</div>' +
     '</div></header>';
 
-    // 2. Pestañas de navegación estilo Lobby (Actividades, Mensajes y Noticias separados)
+    // 2. Pestañas de navegación estilo Lobby (Actividades, Material/Referencias, Mensajes y Noticias separados)
+    var totalRefsEst = (v.referenciasMaterial && Array.isArray(v.referenciasMaterial.items)) ? v.referenciasMaterial.items.length : 0;
     var tabs = [
       { id: 'INICIO', label: '🏔️ Lobby y XP' },
       { id: 'MUNDOS', label: '🗺️ Actividades' },
+      { id: 'MATERIALES', label: '📚 Material y Referencias' + (totalRefsEst > 0 ? ' (' + totalRefsEst + ')' : '') },
       { id: 'HISTORIAL', label: '📜 Puntos y Asistencia' },
       { id: 'RADAR', label: '📊 Radar y Notas' },
       { id: 'MENSAJES', label: '✉️ Mensaje al docente' + (noLeidosEst > 0 ? ' (' + noLeidosEst + ')' : '') },
@@ -10798,6 +10944,8 @@
       html += typeof window.renderModuloMundosEstudiante === 'function'
         ? window.renderModuloMundosEstudiante(v)
         : '<div class="card">Cargando mapas de aventura...</div>';
+    } else if (EST_STATE.tab === 'MATERIALES') {
+      html += renderEstReferenciasMaterial_(v, est);
     } else if (EST_STATE.tab === 'HISTORIAL') {
       html += renderEstHistorialAsistencia_(v, est, per);
     } else if (EST_STATE.tab === 'RADAR') {
@@ -12112,6 +12260,207 @@
       enviarPayload('', '', '');
     }
   }
+
+  /* ==========================================================================
+   * BIBLIOTECA UNIFICADA DE MATERIAL Y REFERENCIAS DEL CURSO (ESTUDIANTE)
+   * ========================================================================== */
+  function filtrarItemsReferencias_(items, filtroTipo, filtroTema, filtroPer, busqTexto) {
+    var bt = String(busqTexto || '').trim().toLowerCase();
+    var mapCat = function(t) {
+      var u = String(t || '').toUpperCase();
+      if (u === 'PDF' || u === 'LECTURA' || u === 'TALLER' || u === 'EXAMEN') return 'GUIAS';
+      if (u === 'VIDEO') return 'VIDEO';
+      if (u === 'PODCAST' || u === 'AUDIO') return 'AUDIO';
+      if (u === 'IMAGEN') return 'IMAGEN';
+      return 'ENLACE';
+    };
+
+    return (items || []).filter(function(it) {
+      if (filtroTipo && filtroTipo !== 'TODOS') {
+        if (filtroTipo === 'GUIAS' && mapCat(it.tipo) !== 'GUIAS') return false;
+        if (filtroTipo === 'VIDEO' && mapCat(it.tipo) !== 'VIDEO') return false;
+        if (filtroTipo === 'AUDIO' && mapCat(it.tipo) !== 'AUDIO') return false;
+        if (filtroTipo === 'IMAGEN' && mapCat(it.tipo) !== 'IMAGEN') return false;
+        if (filtroTipo === 'ENLACE' && mapCat(it.tipo) !== 'ENLACE') return false;
+      }
+      if (filtroTema && filtroTema !== 'TODOS') {
+        var claveT = it.idMundo || 'BIBLIOTECA';
+        if (claveT !== filtroTema) return false;
+      }
+      if (filtroPer && filtroPer !== 'TODOS') {
+        if (Number(it.periodo) !== Number(filtroPer)) return false;
+      }
+      if (bt) {
+        var txt = (String(it.titulo || '') + ' ' + String(it.descripcion || '') + ' ' + String(it.tituloTema || '') + ' ' + String(it.codigoTema || '') + ' ' + String(it.nombreNodo || '') + ' ' + String(it.tipo || '')).toLowerCase();
+        if (txt.indexOf(bt) === -1) return false;
+      }
+      return true;
+    });
+  }
+
+  function renderEstReferenciasMaterial_(v, est) {
+    var refObj = v.referenciasMaterial || { items: [], temas: [] };
+    var items = refObj.items || [];
+    var temas = refObj.temas || [];
+
+    var optsTema = '<option value="TODOS">Todos los Temas (' + temas.length + ')</option>' +
+      temas.map(function(t) {
+        return '<option value="' + escHtml(t.clave) + '"' + (EST_STATE.filtroRefTema === t.clave ? ' selected' : '') + '>' +
+          escHtml(t.etiqueta) + ' (' + t.cantidad + ')' +
+        '</option>';
+      }).join('');
+
+    var optsPer = '<option value="TODOS">Todos los periodos</option>';
+    for (var p = 1; p <= (v.totalPeriodos || 3); p++) {
+      optsPer += '<option value="' + p + '"' + (String(EST_STATE.filtroRefPeriodo) === String(p) ? ' selected' : '') + '>Periodo ' + p + '</option>';
+    }
+
+    var botonesTipo = [
+      { id: 'TODOS', label: '📚 Todos' },
+      { id: 'GUIAS', label: '📄 Guías / PDF' },
+      { id: 'VIDEO', label: '🎬 Videos' },
+      { id: 'AUDIO', label: '🎧 Audios' },
+      { id: 'IMAGEN', label: '🖼️ Imágenes' },
+      { id: 'ENLACE', label: '🔗 Enlaces' }
+    ].map(function(tp) {
+      var cls = EST_STATE.filtroRefTipo === tp.id ? 'btn-teal' : 'btn-light';
+      return '<button type="button" class="btn ' + cls + ' btn-xs" onclick="EST_STATE.filtroRefTipo=\'' + tp.id + '\'; renderVistaEstudiante();">' + tp.label + '</button>';
+    }).join('');
+
+    return '<div class="card">' +
+      '<div class="card-header">' +
+        '<div>' +
+          '<h2 class="card-title">📚 Material y Referencias · ' + escHtml(est.asignatura) + '</h2>' +
+          '<div style="font-size:0.84rem;color:var(--muted);margin-top:3px;">Aquí encuentras reunidas todas las guías, PDFs, videos, imágenes y enlaces de todos los Temas del curso para repasar cuando quieras.</div>' +
+        '</div>' +
+        (window.PWA_OFFLINE && items.length > 0
+          ? '<button type="button" class="btn btn-teal btn-sm" onclick="descargarReferenciasOfflineEst_(this)">⬇️ Descargar todo para ver sin internet</button>'
+          : '') +
+      '</div>' +
+
+      '<div class="form-row" style="margin-bottom:10px;">' +
+        '<div><input type="search" placeholder="🔎 Buscar guía, video, tema o palabra clave..." value="' + escHtml(EST_STATE.busquedaRef) + '" ' +
+          'oninput="EST_STATE.busquedaRef=this.value; actualizarListaReferenciasEst_();" style="min-height:40px;font-size:0.86rem;"></div>' +
+        '<div style="display:flex;gap:8px;flex-wrap:wrap;">' +
+          '<select aria-label="Filtrar por tema" style="flex:1;min-width:170px;min-height:40px;font-size:0.84rem;" ' +
+            'onchange="EST_STATE.filtroRefTema=this.value; renderVistaEstudiante();">' + optsTema + '</select>' +
+          '<select aria-label="Filtrar por periodo" style="width:auto;min-width:140px;min-height:40px;font-size:0.84rem;" ' +
+            'onchange="EST_STATE.filtroRefPeriodo=this.value; renderVistaEstudiante();">' + optsPer + '</select>' +
+        '</div>' +
+      '</div>' +
+
+      '<div style="display:flex;flex-wrap:wrap;gap:6px;">' + botonesTipo + '</div>' +
+      '<div id="visorReferenciasEst" class="media-embed-box hidden" style="margin-top:14px;"></div>' +
+    '</div>' +
+
+    '<div id="listaReferenciasEstHost">' + generarHtmlReferenciasEst_(v) + '</div>';
+  }
+
+  function generarHtmlReferenciasEst_(v) {
+    var refObj = v.referenciasMaterial || { items: [] };
+    var filtrados = filtrarItemsReferencias_(
+      refObj.items || [],
+      EST_STATE.filtroRefTipo,
+      EST_STATE.filtroRefTema,
+      EST_STATE.filtroRefPeriodo,
+      EST_STATE.busquedaRef
+    );
+
+    if (filtrados.length === 0) {
+      return '<div class="card" style="text-align:center;padding:28px 16px;">' +
+        '<div style="font-size:2.1rem;margin-bottom:6px;">📚</div>' +
+        '<h3 style="margin:0 0 6px;">Sin materiales con ese filtro</h3>' +
+        '<p style="color:var(--muted);margin:0;">Cuando tu docente publique guías, PDFs, videos o enlaces en algún Tema, aparecerán organizados aquí.</p>' +
+      '</div>';
+    }
+
+    var extraerId = typeof window.extraerIdDriveCliente_ === 'function'
+      ? window.extraerIdDriveCliente_
+      : function(u, ex) { return String(ex || '').trim(); };
+    var iconos = { PDF: '📄', TALLER: '📝', LECTURA: '📖', EXAMEN: '📋', VIDEO: '🎬', PODCAST: '🎧', IMAGEN: '🖼️', ENLACE: '🔗' };
+
+    // Agrupar por tema respetando orden
+    var grupos = [];
+    var mapaG = {};
+    filtrados.forEach(function(it) {
+      var key = it.idMundo || 'BIBLIOTECA';
+      if (!mapaG[key]) {
+        mapaG[key] = {
+          clave: key,
+          etiqueta: it.codigoTema && it.codigoTema !== 'General' ? (it.codigoTema + ' · ' + it.tituloTema) : it.tituloTema,
+          items: []
+        };
+        grupos.push(mapaG[key]);
+      }
+      mapaG[key].items.push(it);
+    });
+
+    return grupos.map(function(g) {
+      var filas = g.items.map(function(it) {
+        var fid = extraerId(it.url, it.driveFileId);
+        var esYt = /youtube\.com|youtu\.be/i.test(String(it.url || ''));
+        var yaOff = fid && window.PWA_OFFLINE && window.PWA_OFFLINE.tieneMediaLocalSync && window.PWA_OFFLINE.tieneMediaLocalSync(fid);
+        return '<div class="item-row">' +
+          '<div style="flex:1;min-width:210px;">' +
+            '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:2px;">' +
+              '<span class="badge badge-teal">' + (iconos[it.tipo] || '📎') + ' ' + escHtml(it.tipo) + '</span>' +
+              '<span class="badge badge-navy">P' + it.periodo + '</span>' +
+              (esYt ? '<span class="badge badge-gold">🌐 Requiere internet</span>' : '') +
+              (yaOff ? '<span class="badge badge-green">📴 Offline listo</span>' : '') +
+              '<strong>' + escHtml(it.titulo) + '</strong>' +
+            '</div>' +
+            (it.nombreNodo || it.descripcion
+              ? '<div style="font-size:0.79rem;color:var(--muted);">' +
+                  (it.nombreNodo ? '📍 Misión: ' + escHtml(it.nombreNodo) : '') +
+                  (it.nombreNodo && it.descripcion && it.descripcion !== it.nombreNodo ? ' · ' : '') +
+                  (it.descripcion && it.descripcion !== it.nombreNodo ? escHtml(it.descripcion) : '') +
+                '</div>'
+              : '') +
+          '</div>' +
+          '<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">' +
+            '<button type="button" class="btn btn-teal btn-xs" onclick="abrirVisorRecursoMision(\'' + escHtml(it.url) + '\',\'' + escHtml(fid) + '\',\'' + escHtml(it.titulo) + '\',\'visorReferenciasEst\')">👁️ Ver aquí</button>' +
+            (fid && window.PWA_OFFLINE
+              ? '<button type="button" class="btn ' + (yaOff ? 'btn-green' : 'btn-outline') + ' btn-xs" onclick="guardarRecursoOfflinePWA_(\'' + escHtml(it.url) + '\',\'' + escHtml(fid) + '\',\'' + escHtml(it.titulo) + '\', this)">' + (yaOff ? '✅ Guardado offline' : '⬇️ Guardar offline') + '</button>'
+              : '') +
+            (it.url ? '<a class="btn btn-light btn-xs" href="' + escHtml(it.url) + '" target="_blank" rel="noopener">↗️ Abrir</a>' : '') +
+          '</div>' +
+        '</div>';
+      }).join('');
+
+      return '<div class="card">' +
+        '<div class="card-header">' +
+          '<h3 class="card-title">🗂️ ' + escHtml(g.etiqueta) + '</h3>' +
+          '<span class="badge badge-navy">' + g.items.length + ' recurso(s)</span>' +
+        '</div>' +
+        filas +
+      '</div>';
+    }).join('');
+  }
+
+  function actualizarListaReferenciasEst_() {
+    var box = document.getElementById('listaReferenciasEstHost');
+    if (box && APP.vistaEstudiante) {
+      box.innerHTML = generarHtmlReferenciasEst_(APP.vistaEstudiante);
+    }
+  }
+
+  function descargarReferenciasOfflineEst_(btnEl) {
+    if (!window.PWA_OFFLINE || typeof window.PWA_OFFLINE.descargarListaRecursosOffline !== 'function') {
+      mostrarToast('Disponible en la app instalada en Android/PWA.', 'ok');
+      return;
+    }
+    var refObj = (APP.vistaEstudiante && APP.vistaEstudiante.referenciasMaterial) || { items: [] };
+    var filtrados = filtrarItemsReferencias_(
+      refObj.items || [],
+      EST_STATE.filtroRefTipo,
+      EST_STATE.filtroRefTema,
+      EST_STATE.filtroRefPeriodo,
+      EST_STATE.busquedaRef
+    );
+    window.PWA_OFFLINE.descargarListaRecursosOffline(filtrados, btnEl).then(function() {
+      actualizarListaReferenciasEst_();
+    });
+  }
 </script>
 
   <script>
@@ -13107,42 +13456,29 @@
     });
   }
 
-  function descargarMundoOffline(idMundo, btnEl) {
-    var v = global.APP && global.APP.vistaEstudiante;
-    if (!v) return Promise.resolve();
-    var mundo = (v.mundos || []).filter(function(m) { return m.id === idMundo; })[0];
-    if (!mundo) return Promise.resolve();
-
+  function descargarListaRecursosOffline(listaRecursos, btnEl) {
     var extraerId = typeof global.extraerIdDriveCliente_ === 'function'
       ? global.extraerIdDriveCliente_
       : function(u, ex) { return ex || ''; };
 
     var lista = [];
     var vistos = {};
-    var agregar = function(url, fidExp, titulo) {
-      var fid = extraerId(url, fidExp);
+    (listaRecursos || []).forEach(function(item) {
+      if (!item) return;
+      var fid = extraerId(item.url || '', item.fid || item.driveFileId || '');
       if (fid && !vistos[fid]) {
         vistos[fid] = true;
-        lista.push({ url: url, fid: fid, titulo: titulo || 'Archivo' });
+        lista.push({ url: item.url || '', fid: fid, titulo: item.titulo || 'Archivo' });
       }
-    };
-
-    if (mundo.mapaImagenUrl) agregar(mundo.mapaImagenUrl, '', 'Mapa ' + mundo.titulo);
-    (mundo.nodos || []).forEach(function(nd) {
-      if (nd.imagenUrl) agregar(nd.imagenUrl, '', 'Imagen ' + nd.titulo);
-      if (nd.mediaUrl) agregar(nd.mediaUrl, '', 'Media ' + nd.titulo);
-      (nd.recursos || []).forEach(function(r) {
-        agregar(r.url, r.driveFileId, r.titulo);
-      });
     });
 
     if (lista.length === 0) {
-      if (global.mostrarToast) global.mostrarToast('Este Tema no tiene archivos adjuntos de Drive por descargar.', 'ok');
-      return Promise.resolve();
+      if (global.mostrarToast) global.mostrarToast('No hay archivos de Drive descargables en esta selección.', 'ok');
+      return Promise.resolve(0);
     }
     if (!estaEnLinea_()) {
       if (global.mostrarToast) global.mostrarToast('Conéctate a Wi-Fi o datos para descargar los ' + lista.length + ' archivo(s).', 'err');
-      return Promise.resolve();
+      return Promise.resolve(0);
     }
 
     if (btnEl) {
@@ -13165,12 +13501,32 @@
       if (btnEl) {
         btnEl.disabled = false;
         btnEl.className = 'btn btn-green btn-xs';
-        btnEl.textContent = '✅ Tema listo offline (' + okCount + ')';
+        btnEl.textContent = '✅ Listos offline (' + okCount + ')';
       }
       if (global.mostrarToast) {
         global.mostrarToast('📦 ' + okCount + ' de ' + lista.length + ' archivo(s) guardados para estudiar sin internet.', 'ok');
       }
+      return okCount;
     });
+  }
+
+  function descargarMundoOffline(idMundo, btnEl) {
+    var v = global.APP && global.APP.vistaEstudiante;
+    if (!v) return Promise.resolve();
+    var mundo = (v.mundos || []).filter(function(m) { return m.id === idMundo; })[0];
+    if (!mundo) return Promise.resolve();
+
+    var lista = [];
+    if (mundo.mapaImagenUrl) lista.push({ url: mundo.mapaImagenUrl, titulo: 'Mapa ' + mundo.titulo });
+    (mundo.nodos || []).forEach(function(nd) {
+      if (nd.imagenUrl) lista.push({ url: nd.imagenUrl, titulo: 'Imagen ' + nd.titulo });
+      if (nd.mediaUrl) lista.push({ url: nd.mediaUrl, titulo: 'Media ' + nd.titulo });
+      (nd.recursos || []).forEach(function(r) {
+        lista.push({ url: r.url, driveFileId: r.driveFileId, titulo: r.titulo });
+      });
+    });
+
+    return descargarListaRecursosOffline(lista, btnEl);
   }
 
   function pwaApiCall(nombreMetodo) {
@@ -13688,6 +14044,7 @@
     obtenerMediaLocal: obtenerMediaLocal,
     tieneMediaLocalSync: function(fid) { return _mediaIdsSet.has(fid); },
     guardarRecursoOffline: guardarRecursoOffline,
+    descargarListaRecursosOffline: descargarListaRecursosOffline,
     descargarMundoOffline: descargarMundoOffline,
     sincronizarColaOffline: sincronizarColaOffline,
     abrirCentroOffline: abrirCentroOffline,
