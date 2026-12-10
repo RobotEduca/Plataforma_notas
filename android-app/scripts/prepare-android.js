@@ -238,7 +238,46 @@ function prepararNativo() {
     }
   }
 
-  console.log('✅ Proyecto nativo Android configurado (íconos mipmap y permisos en AndroidManifest.xml).');
+  const gradlePath = path.join(androidDir, 'app', 'build.gradle');
+  if (fs.existsSync(gradlePath)) {
+    let gradle = fs.readFileSync(gradlePath, 'utf8');
+    const verCode = Math.max(1, parseInt(process.env.ANDROID_VERSION_CODE || '1', 10) || 1);
+    const verName = String(process.env.ANDROID_VERSION_NAME || ('1.0.' + verCode)).replace(/"/g, '');
+
+    if (/versionCode\s+\d+/.test(gradle)) {
+      gradle = gradle.replace(/versionCode\s+\d+/, 'versionCode ' + verCode);
+    }
+    if (/versionName\s+"[^"]*"/.test(gradle)) {
+      gradle = gradle.replace(/versionName\s+"[^"]*"/, 'versionName "' + verName + '"');
+    }
+
+    if (!gradle.includes('ENSDP_RELEASE_SIGNING') && /buildTypes\s*\{/.test(gradle)) {
+      const signingBlock = [
+        '    // ENSDP_RELEASE_SIGNING',
+        '    signingConfigs {',
+        '        release {',
+        '            def ksPath = System.getenv("ANDROID_KEYSTORE_PATH")',
+        '            if (ksPath) {',
+        '                storeFile file(ksPath)',
+        '                storePassword System.getenv("ANDROID_KEYSTORE_PASSWORD")',
+        '                keyAlias System.getenv("ANDROID_KEY_ALIAS")',
+        '                keyPassword System.getenv("ANDROID_KEY_PASSWORD")',
+        '            }',
+        '        }',
+        '    }',
+        '    buildTypes {'
+      ].join('\n');
+      gradle = gradle.replace(/^\s*buildTypes\s*\{/m, signingBlock);
+      gradle = gradle.replace(
+        /(buildTypes\s*\{[\s\S]*?release\s*\{)/,
+        '$1\n            if (System.getenv("ANDROID_KEYSTORE_PATH")) {\n                signingConfig signingConfigs.release\n            }'
+      );
+    }
+
+    fs.writeFileSync(gradlePath, gradle, 'utf8');
+  }
+
+  console.log('✅ Proyecto nativo Android configurado (íconos mipmap, AndroidManifest.xml y build.gradle).');
 }
 
 if (process.argv.includes('--web')) prepararWeb();

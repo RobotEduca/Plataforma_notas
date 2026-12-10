@@ -8,6 +8,13 @@ on:
       - master
     paths:
       - 'index.html'
+      - 'Index.html'
+      - 'Docente.html'
+      - 'Estudiante.html'
+      - 'MapasAventura.html'
+      - 'Styles.html'
+      - 'pwa_src/**'
+      - 'build_pwa.js'
       - 'pwa/**'
       - 'android-app/**'
       - '.github/workflows/build-android-apk.yml'
@@ -47,21 +54,37 @@ jobs:
 
       - name: Instalar Capacitor 6 y crear proyecto Android
         working-directory: android-app
+        env:
+          ANDROID_VERSION_CODE: ${{ github.run_number }}
+          ANDROID_VERSION_NAME: 1.0.${{ github.run_number }}
         run: |
           npm install
           npx cap add android
           npx cap sync android
           node scripts/prepare-android.js --native
 
-      - name: Compilar archivo APK instalable (Debug firmado)
+      - name: Compilar archivo APK instalable (Release firmado o Debug respaldo)
         working-directory: android-app/android
+        env:
+          ANDROID_KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           chmod +x gradlew
-          ./gradlew assembleDebug --no-daemon
+          if [ -n "$ANDROID_KEYSTORE_B64" ] && [ -n "$ANDROID_KEYSTORE_PASSWORD" ] && [ -n "$ANDROID_KEY_ALIAS" ] && [ -n "$ANDROID_KEY_PASSWORD" ]; then
+            echo "$ANDROID_KEYSTORE_B64" | base64 -d > app/ensdp-release.keystore
+            export ANDROID_KEYSTORE_PATH="$(pwd)/app/ensdp-release.keystore"
+            ./gradlew assembleRelease --no-daemon
+            cp app/build/outputs/apk/release/app-release.apk ../../ENSDP-Aula-Android.apk
+          else
+            echo "::warning::Faltan GitHub Secrets de firma permanente (ANDROID_KEYSTORE_B64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD). Compilando assembleDebug temporal."
+            ./gradlew assembleDebug --no-daemon
+            cp app/build/outputs/apk/debug/app-debug.apk ../../ENSDP-Aula-Android.apk
+          fi
 
-      - name: Preparar archivo ENSDP-Aula-Android.apk
+      - name: Verificar archivo ENSDP-Aula-Android.apk
         run: |
-          cp android-app/android/app/build/outputs/apk/debug/app-debug.apk ENSDP-Aula-Android.apk
           ls -lh ENSDP-Aula-Android.apk
 
       - name: Publicar APK descargable

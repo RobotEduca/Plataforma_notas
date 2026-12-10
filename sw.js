@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ensdp-pwa-v4';
+const CACHE_NAME = 'ensdp-pwa-v7';
 const SHELL_URLS = [
   './',
   './index.html',
@@ -79,7 +79,11 @@ self.addEventListener('fetch', function(event) {
         }
         return netResp;
       }).catch(function() {
-        return caches.match('./index.html');
+        var acc = (req.headers && req.headers.get) ? (req.headers.get('accept') || '') : '';
+        if (req.destination === 'document' || acc.indexOf('text/html') !== -1) {
+          return caches.match('./index.html');
+        }
+        return new Response('', { status: 503, statusText: 'Offline' });
       });
     })
   );
